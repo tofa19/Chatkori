@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./redesign.css";
+import "./fresh-layout.css";
 import { AuthProvider } from "./context/AuthContext";
 import RouteGuard from "./components/RouteGuard";
 

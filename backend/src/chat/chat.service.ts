@@ -15,6 +15,13 @@ type ChatEvent = {
   typing?: { userId: string; username: string };
 };
 
+export function isEmojiReaction(value: string): boolean {
+  return (
+    Array.from(new Intl.Segmenter().segment(value)).length === 1 &&
+    /(\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3)/u.test(value)
+  );
+}
+
 @Injectable()
 export class ChatService {
   readonly events = new Subject<ChatEvent>();
@@ -369,15 +376,7 @@ export class ChatService {
     emoji: string,
   ) {
     const recipients = await this.participants(conversationId, userId);
-    if (
-      ![
-        '\u2764\uFE0F',
-        '\u{1F602}',
-        '\u{1F44D}',
-        '\u{1F62E}',
-        '\u{1F389}',
-      ].includes(emoji)
-    )
+    if (!isEmojiReaction(emoji))
       throw new BadRequestException('Unsupported reaction');
     const message = await this.prisma.message.findFirst({
       where: { id: messageId, conversationId },
