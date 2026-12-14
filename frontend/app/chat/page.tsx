@@ -57,12 +57,34 @@ export default function ChatPage() {
     setMessages(data);
     const last = data[data.length - 1];
     if (last && last.id !== readMessage.current) {
-      readMessage.current = last.id;
-      await apiFetch(`/chat/conversations/${encodeURIComponent(id)}/read`, { method: 'POST' });
+      try {
+        await apiFetch(`/chat/conversations/${encodeURIComponent(id)}/read`, { method: 'POST' });
+        readMessage.current = last.id;
+      } catch {
+        setError('Messages loaded, but read receipts are unavailable. Check the backend deployment.');
+      }
     }
   }, []);
   useEffect(() => { activeRef.current = activeId; readMessage.current = ''; }, [activeId]);
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages.length]);
+  useEffect(() => {
+    if (!user) return;
+    async function refresh() {
+      const results = await Promise.allSettled([loadConversations(), loadRequests(), loadContacts()]);
+      if (results.some(result => result.status === 'rejected')) {
+        setError('Some chat data is unavailable. Check that the backend is running the latest deployment.');
+      }
+    }
+    void refresh();
+  }, [user, loadConversations, loadRequests, loadContacts]);
+  useEffect(() => {
+    if (!activeId) return;
+    async function refreshMessages(id: string) {
+      try { await loadMessages(id); }
+      catch { setError('Could not load messages. Check the backend connection.'); }
+    }
+    void refreshMessages(activeId);
+  }, [activeId, loadMessages]);
   useEffect(() => {
     if (!user) return;
     let stopped = false;
@@ -75,8 +97,10 @@ export default function ChatPage() {
         if (!response.ok || !response.body) throw new Error('Connection unavailable');
         if (stopped) return;
         setConnected(true);
-        await Promise.all([loadConversations(), loadRequests(), loadContacts()]);
-        if (activeId) await loadMessages(activeId);
+        void loadConversations().catch(() => setError('Could not update conversations.'));
+        void loadRequests().catch(() => setError('Could not update requests.'));
+        void loadContacts().catch(() => setError('Could not load contacts. Check that the backend has the latest deployment.'));
+        if (activeId) void loadMessages(activeId).catch(() => setError('Could not load messages.'));
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
