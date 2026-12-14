@@ -9,11 +9,47 @@ import { Prisma, Message, Conversation } from '@prisma/client';
 import { Subject } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service';
 
-type ChatEvent = { recipients: string[]; conversationId: string };
+type ChatEvent = {
+  recipients: string[];
+  conversationId: string;
+  typing?: { userId: string; username: string };
+};
 
 @Injectable()
 export class ChatService {
   readonly events = new Subject<ChatEvent>();
+  private readonly presence = new Map<string, number>();
+
+  connect(userId: string) {
+    const previous = this.presence.get(userId) ?? 0;
+    this.presence.set(userId, previous + 1);
+    if (!previous) void this.announcePresence(userId);
+    let disconnected = false;
+    return () => {
+      if (disconnected) return;
+      disconnected = true;
+      const count = this.presence.get(userId) ?? 0;
+      if (count <= 1) {
+        this.presence.delete(userId);
+        void this.announcePresence(userId);
+      } else this.presence.set(userId, count - 1);
+    };
+  }
+
+  private async announcePresence(userId: string) {
+    try {
+      const participants = await this.prisma.participant.findMany({
+        where: { conversation: { participants: { some: { userId } } } },
+        select: { userId: true },
+      });
+      this.events.next({
+        recipients: [...new Set(participants.map((p) => p.userId))],
+        conversationId: '',
+      });
+    } catch {
+      /* Presence is best-effort and refreshed on reconnect. */
+    }
+  }
   constructor(private readonly prisma: PrismaService) {}
 
   async searchUsers(userId: string, query: string) {
@@ -32,30 +68,336 @@ export class ChatService {
 
   async list(userId: string) {
     const rows = await this.prisma.conversation.findMany({
-      where: { type: 'direct', participants: { some: { userId } } },
+      where: { participants: { some: { userId } } },
       include: {
+        participants: {
+          select: {
+            userId: true,
+            role: true,
+            lastReadAt: true,
+            isPinned: true,
+            theme: true,
+            user: { select: { id: true, username: true, avatar: true } },
+          },
+        },
+        messages: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 },
+        highlight: {
+          select: {
+            id: true,
+            content: true,
+            sender: { select: { username: true } },
+          },
+        },
+      },
+    });
+    const result = await Promise.all(
+      rows.map(async (row) => {
+        const me = row.participants.find((p) => p.userId === userId)!;
+        const others = row.participants.filter((p) => p.userId !== userId);
+        if (row.type === 'direct' && others.length !== 1) return null;
+        const unreadCount = await this.prisma.message.count({
+          where: {
+            conversationId: row.id,
+            senderId: { not: userId },
+            ...(me.lastReadAt ? { createdAt: { gt: me.lastReadAt } } : {}),
+          },
+        });
+        return {
+          id: row.id,
+          type: row.type,
+          name: row.name,
+          user: others[0]?.user ?? {
+            id: row.id,
+            username: row.name ?? 'Group',
+            avatar: null,
+          },
+          members: row.participants.map((p) => ({ ...p.user, role: p.role })),
+          role: me.role,
+          online:
+            row.type === 'direct' &&
+            !!others[0] &&
+            this.presence.has(others[0].userId),
+          pinned: me.isPinned,
+          theme: me.theme,
+          highlight: row.highlight,
+          unreadCount,
+          lastMessage: row.messages[0] ?? null,
+          createdAt: row.createdAt,
+          otherReadAt:
+            row.type === 'direct' ? (others[0]?.lastReadAt ?? null) : null,
+        };
+      }),
+    );
+    return result
+      .filter((row) => row !== null)
+      .sort(
+        (a, b) =>
+          Number(b.pinned) - Number(a.pinned) ||
+          (b.lastMessage?.createdAt ?? b.createdAt).getTime() -
+            (a.lastMessage?.createdAt ?? a.createdAt).getTime(),
+      );
+  }
+
+  async contacts(userId: string) {
+    const rows = await this.prisma.conversation.findMany({
+      where: { type: 'direct', participants: { some: { userId } } },
+      select: {
         participants: {
           where: { userId: { not: userId } },
           select: {
             user: { select: { id: true, username: true, avatar: true } },
           },
         },
-        messages: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 },
       },
     });
-    return rows
-      .filter((row) => row.participants.length === 1)
-      .map((row) => ({
-        id: row.id,
-        user: row.participants[0].user,
-        lastMessage: row.messages[0] ?? null,
-        createdAt: row.createdAt,
+    return rows.flatMap((row) => row.participants.map((p) => p.user));
+  }
+
+  async createGroup(userId: string, name: string, memberIds: string[]) {
+    const title = name.trim();
+    if (!title) throw new BadRequestException('Group name is required');
+    const ids = [...new Set(memberIds)].filter((id) => id !== userId);
+    if (!ids.length || ids.length > 19)
+      throw new BadRequestException('Choose 1 to 19 contacts');
+    const contacts = await this.contacts(userId);
+    if (ids.some((id) => !contacts.some((contact) => contact.id === id)))
+      throw new ForbiddenException('You can only add your contacts');
+    const group = await this.prisma.conversation.create({
+      data: {
+        type: 'group',
+        name: title,
+        participants: {
+          create: [
+            { userId, role: 'admin' },
+            ...ids.map((id) => ({ userId: id })),
+          ],
+        },
+      },
+    });
+    this.events.next({
+      recipients: [userId, ...ids],
+      conversationId: group.id,
+    });
+    return { id: group.id };
+  }
+
+  async addMember(conversationId: string, userId: string, otherId: string) {
+    const group = await this.prisma.conversation.findFirst({
+      where: {
+        id: conversationId,
+        type: 'group',
+        participants: { some: { userId, role: 'admin' } },
+      },
+      include: { participants: true },
+    });
+    if (!group)
+      throw new NotFoundException('Group not found or you are not an admin');
+    if (group.participants.length >= 20)
+      throw new BadRequestException('Group is full');
+    if (group.participants.some((p) => p.userId === otherId))
+      throw new ConflictException('Already a member');
+    const contacts = await this.contacts(userId);
+    if (!contacts.some((contact) => contact.id === otherId))
+      throw new ForbiddenException('You can only add your contacts');
+    try {
+      await this.prisma.participant.create({
+        data: { conversationId, userId: otherId },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )
+        throw new ConflictException('Already a member');
+      throw error;
+    }
+    this.events.next({
+      recipients: [...group.participants.map((p) => p.userId), otherId],
+      conversationId,
+    });
+    return { ok: true };
+  }
+
+  async removeMember(conversationId: string, userId: string, otherId: string) {
+    if (userId === otherId)
+      throw new BadRequestException('Use leave group to remove yourself');
+    const group = await this.prisma.conversation.findFirst({
+      where: {
+        id: conversationId,
+        type: 'group',
+        participants: { some: { userId, role: 'admin' } },
+      },
+      include: { participants: true },
+    });
+    if (!group)
+      throw new NotFoundException('Group not found or you are not an admin');
+    const removed = await this.prisma.participant.deleteMany({
+      where: { conversationId, userId: otherId },
+    });
+    if (!removed.count) throw new NotFoundException('Member not found');
+    this.events.next({
+      recipients: group.participants.map((p) => p.userId),
+      conversationId,
+    });
+    return { ok: true };
+  }
+
+  async profile(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, username: true, avatar: true, bio: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
+  }
+
+  async updateProfile(userId: string, bio: string, avatar: string) {
+    if (
+      ![
+        '',
+        '\u{1F331}',
+        '\u{1F33B}',
+        '\u{1F319}',
+        '\u{1F43C}',
+        '\u{1F98A}',
+        '\u{1F438}',
+      ].includes(avatar)
+    )
+      throw new BadRequestException('Choose an available avatar');
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { bio: bio.trim() || null, avatar: avatar || null },
+      select: { id: true, username: true, avatar: true, bio: true },
+    });
+  }
+
+  async leaveGroup(conversationId: string, userId: string) {
+    const group = await this.prisma.conversation.findFirst({
+      where: {
+        id: conversationId,
+        type: 'group',
+        participants: { some: { userId } },
+      },
+      include: { participants: { orderBy: { joinedAt: 'asc' } } },
+    });
+    if (!group) throw new NotFoundException('Group not found');
+    const me = group.participants.find((p) => p.userId === userId)!;
+    const remaining = group.participants.filter((p) => p.userId !== userId);
+    if (!remaining.length)
+      throw new BadRequestException('The last member cannot leave this group');
+    await this.prisma.$transaction(async (tx) => {
+      if (me.role === 'admin' && !remaining.some((p) => p.role === 'admin'))
+        await tx.participant.update({
+          where: { id: remaining[0].id },
+          data: { role: 'admin' },
+        });
+      await tx.participant.delete({ where: { id: me.id } });
+    });
+    this.events.next({
+      recipients: group.participants.map((p) => p.userId),
+      conversationId,
+    });
+    return { ok: true };
+  }
+
+  async markRead(conversationId: string, userId: string) {
+    const recipients = await this.participants(conversationId, userId);
+    await this.prisma.participant.update({
+      where: { conversationId_userId: { conversationId, userId } },
+      data: { lastReadAt: new Date() },
+    });
+    this.events.next({ recipients, conversationId });
+    return { ok: true };
+  }
+
+  async pin(conversationId: string, userId: string, pinned: boolean) {
+    await this.participants(conversationId, userId);
+    await this.prisma.participant.update({
+      where: { conversationId_userId: { conversationId, userId } },
+      data: { isPinned: pinned },
+    });
+    return { ok: true };
+  }
+
+  async setTheme(conversationId: string, userId: string, theme: string) {
+    if (!['sage', 'peach', 'lavender', 'ocean'].includes(theme))
+      throw new BadRequestException('Unsupported theme');
+    await this.participants(conversationId, userId);
+    await this.prisma.participant.update({
+      where: { conversationId_userId: { conversationId, userId } },
+      data: { theme },
+    });
+    return { ok: true };
+  }
+
+  async highlight(
+    conversationId: string,
+    userId: string,
+    messageId: string | null,
+  ) {
+    const recipients = await this.participants(conversationId, userId);
+    if (
+      messageId &&
+      !(await this.prisma.message.findFirst({
+        where: { id: messageId, conversationId },
+        select: { id: true },
       }))
-      .sort(
-        (a, b) =>
-          (b.lastMessage?.createdAt ?? b.createdAt).getTime() -
-          (a.lastMessage?.createdAt ?? a.createdAt).getTime(),
-      );
+    )
+      throw new NotFoundException('Message not found');
+    await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { highlightId: messageId },
+    });
+    this.events.next({ recipients, conversationId });
+    return { ok: true };
+  }
+
+  async typing(conversationId: string, userId: string, username: string) {
+    const recipients = await this.participants(conversationId, userId);
+    this.events.next({
+      recipients: recipients.filter((id) => id !== userId),
+      conversationId,
+      typing: { userId, username },
+    });
+    return { ok: true };
+  }
+
+  async react(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    emoji: string,
+  ) {
+    const recipients = await this.participants(conversationId, userId);
+    if (
+      ![
+        '\u2764\uFE0F',
+        '\u{1F602}',
+        '\u{1F44D}',
+        '\u{1F62E}',
+        '\u{1F389}',
+      ].includes(emoji)
+    )
+      throw new BadRequestException('Unsupported reaction');
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId },
+      select: { id: true },
+    });
+    if (!message) throw new NotFoundException('Message not found');
+    const where = { messageId_userId_emoji: { messageId, userId, emoji } };
+    const existing = await this.prisma.reaction.findUnique({ where });
+    if (existing)
+      await this.prisma.reaction.deleteMany({
+        where: { messageId, userId, emoji },
+      });
+    else
+      await this.prisma.reaction.upsert({
+        where,
+        create: { messageId, userId, emoji },
+        update: {},
+      });
+    this.events.next({ recipients, conversationId });
+    return { ok: true };
   }
 
   async requests(userId: string) {
@@ -205,7 +547,6 @@ export class ChatService {
     const conversation = await this.prisma.conversation.findFirst({
       where: {
         id: conversationId,
-        type: 'direct',
         participants: { some: { userId } },
       },
       select: { participants: { select: { userId: true } } },
@@ -219,6 +560,17 @@ export class ChatService {
     return this.prisma.message.findMany({
       where: { conversationId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      include: {
+        sender: { select: { id: true, username: true } },
+        reactions: { select: { userId: true, emoji: true } },
+        replyTo: {
+          select: {
+            id: true,
+            content: true,
+            sender: { select: { username: true } },
+          },
+        },
+      },
     });
   }
 
@@ -226,12 +578,21 @@ export class ChatService {
     conversationId: string,
     userId: string,
     content: string,
+    replyToId?: string,
   ): Promise<Message> {
     const recipients = await this.participants(conversationId, userId);
     const text = content.trim();
     if (!text) throw new BadRequestException('Message cannot be empty');
+    if (
+      replyToId &&
+      !(await this.prisma.message.findFirst({
+        where: { id: replyToId, conversationId },
+        select: { id: true },
+      }))
+    )
+      throw new BadRequestException('Reply message not found');
     const message = await this.prisma.message.create({
-      data: { conversationId, senderId: userId, content: text },
+      data: { conversationId, senderId: userId, content: text, replyToId },
     });
     this.events.next({ recipients, conversationId });
     return message;
