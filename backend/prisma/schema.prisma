@@ -1,0 +1,125 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String     @id @default(cuid())
+  username  String     @unique
+  email     String     @unique
+  password  String
+  avatar    String?
+  bio       String?
+  lastSeen  DateTime   @default(now())
+  isOnline  Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  // Relations
+  participants Participant[]
+  sentMessages Message[]
+  reactions    Reaction[]
+  sentRequests FriendRequest[] @relation("RequestSender")
+  receivedRequests FriendRequest[] @relation("RequestRecipient")
+
+  @@map("users")
+}
+
+model Conversation {
+  id        String     @id @default(cuid())
+  directKey String?    @unique
+  type      String     @default("direct") // "direct" or "group"
+  name      String?
+  image     String?
+  createdAt DateTime   @default(now())
+
+  // Relations
+  participants Participant[]
+  messages     Message[]
+
+  @@map("conversations")
+}
+
+model Participant {
+  id              String     @id @default(cuid())
+  conversationId  String
+  userId          String
+  role            String     @default("member") // "member" or "admin"
+  joinedAt        DateTime   @default(now())
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@map("participants")
+}
+
+model Message {
+  id              String       @id @default(cuid())
+  conversationId  String
+  senderId        String
+  content         String
+  messageType     String       @default("text") // "text", "image", "video", "audio", "file"
+  edited          Boolean      @default(false)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  attachments  Attachment[]
+  reactions    Reaction[]
+
+  @@map("messages")
+}
+
+model Attachment {
+  id        String   @id @default(cuid())
+  messageId String
+  url       String
+  fileName  String
+  mimeType  String
+  size      Int
+
+  // Relations
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@map("attachments")
+}
+
+model Reaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+
+  // Relations
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@map("reactions")
+}
+
+model FriendRequest {
+  id String @id @default(cuid())
+  pairKey String @unique
+  senderId String
+  recipientId String
+  status String @default("pending")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  sender User @relation("RequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("RequestRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  @@index([recipientId, status])
+  @@index([senderId, status])
+  @@map("friend_requests")
+}
