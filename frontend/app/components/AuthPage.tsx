@@ -17,6 +17,8 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [submitting, setSubmitting] = useState(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (registerMode && username.trim().length < 3) { setError('Username must contain at least 3 characters.'); return; }
+    if (registerMode && new TextEncoder().encode(password).length > 72) { setError('Password must be 72 UTF-8 bytes or fewer.'); return; }
     if (registerMode && password !== confirm) { setError('Passwords do not match.'); return; }
     setError(''); setSubmitting(true);
     try { if (registerMode) await register({ username, email, password }); else await login({ email, password }); }
@@ -24,7 +26,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     finally { setSubmitting(false); }
   }
   return <main className="auth-shell"><div className="auth-head"><Link href="/" className="brand"><span className="brand-mark">✳</span> chatkori<span className="brand-dot">.</span></Link><ThemeToggle /></div><div className="auth-grid"><section className="auth-story"><div className="story-content"><div className="eyebrow"><span className="eyebrow-dot"/> A SPACE FOR YOUR PEOPLE</div><h1>Life is better<br/><em>in conversation.</em></h1><p>From the big news to the little things, stay close to the people who make your world feel like yours.</p><div className="story-note"><span>✳</span><div><strong>Make yourself at home.</strong><small>There’s always room for one more conversation.</small></div></div></div><div className="story-decoration">✳</div></section><section className="auth-form-side"><div className="auth-form"><Link className="back-link" href="/">← &nbsp; Back to home</Link><div className="auth-kicker">{registerMode ? 'LET’S GET STARTED' : 'GOOD TO SEE YOU AGAIN'}</div><h2>{registerMode ? 'Join the conversation.' : 'Welcome back.'}</h2><p>{registerMode ? 'Create your account and say hello.' : 'Your people are just a message away.'}</p>{error && <div className="form-error" role="alert">{error}</div>}<form onSubmit={submit}>
-    {registerMode && <label>Username<input value={username} onChange={e => setUsername(e.target.value)} required minLength={3} maxLength={30} autoComplete="username" placeholder="What should we call you?" /></label>}
+    {registerMode && <label>Username <small className="username-hint">Usernames are unique and not case-sensitive.</small><input value={username} onChange={e => setUsername(e.target.value)} required minLength={3} maxLength={30} autoComplete="username" placeholder="What should we call you?" /></label>}
     <label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" /></label>
     <label htmlFor="password">Password</label>
     <div className="password-field"><input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} required minLength={registerMode ? 8 : undefined} maxLength={100} autoComplete={registerMode ? 'new-password' : 'current-password'} placeholder={registerMode ? 'At least 8 characters' : 'Enter your password'} /><button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} title={showPassword ? 'Hide password' : 'Show password'}><EyeIcon visible={showPassword} /></button></div>

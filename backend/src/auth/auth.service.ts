@@ -2,6 +2,7 @@ import {
   Injectable,
   UnauthorizedException,
   ConflictException,
+  BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -19,16 +20,21 @@ export class AuthService {
   async register(registerDto: RegisterDto): Promise<AuthResponseDto> {
     const { username, email, password } = registerDto;
 
-    // Check if user exists
-    const existingUser = await this.prisma.user.findFirst({
-      where: {
-        OR: [{ email }, { username }],
-      },
-    });
-
-    if (existingUser) {
-      throw new ConflictException('Email or username already taken');
+    // bcrypt silently ignores bytes after the 72nd; never create accounts
+    // whose passwords would authenticate using only a prefix.
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+      throw new BadRequestException('Password must be 72 UTF-8 bytes or fewer');
     }
+
+    const [matchingNames, existingEmail] = await Promise.all([
+      this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users WHERE lower(btrim(username)) = lower(${username}) LIMIT 1
+      `,
+      this.prisma.user.findUnique({ where: { email }, select: { id: true } }),
+    ]);
+    if (matchingNames.length)
+      throw new ConflictException('Username already taken');
+    if (existingEmail) throw new ConflictException('Email already taken');
 
     // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);

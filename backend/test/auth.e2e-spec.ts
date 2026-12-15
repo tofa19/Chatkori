@@ -87,6 +87,50 @@ describe('Authentication (e2e)', () => {
       .send({ ...credentials, email: `other_${suffix}@example.com` })
       .expect(409);
   });
+  it('rejects usernames that differ only by case or surrounding spaces', async () => {
+    for (const username of [
+      credentials.username.toUpperCase(),
+      `  ${credentials.username}  `,
+    ]) {
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ ...credentials, username, email: `case_${suffix}@example.com` })
+        .expect(409);
+    }
+    await expect(
+      prisma.user.create({
+        data: {
+          username: credentials.username.toUpperCase(),
+          email: `index_${suffix}@example.com`,
+          password: 'unused',
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+  });
+  it('rejects whitespace-only usernames and passwords bcrypt would truncate', async () => {
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ ...credentials, username: '    ' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({
+        ...credentials,
+        username: `long_${suffix}`,
+        email: `long_${suffix}@example.com`,
+        password: 'a'.repeat(73),
+      })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({
+        ...credentials,
+        username: `multi_${suffix}`,
+        email: `multi_${suffix}@example.com`,
+        password: '\u00e9'.repeat(37),
+      })
+      .expect(400);
+  });
   it('rejects invalid credentials and invalid registration input', async () => {
     await request(app.getHttpServer())
       .post('/auth/login')
