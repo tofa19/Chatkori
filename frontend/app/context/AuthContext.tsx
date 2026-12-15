@@ -22,6 +22,7 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   sessionError: boolean;
+  retrySession: () => void;
   login: (loginData: LoginData) => Promise<void>;
   register: (registerData: RegisterData) => Promise<void>;
   logout: () => void;
@@ -33,22 +34,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState(false);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const router = useRouter();
 
   // Validate session on mount
   useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    const timeout = setTimeout(() => controller.abort(), 90_000);
     async function checkAuth() {
       const token = localStorage.getItem('chatkori_token');
       if (!token) {
+        clearTimeout(timeout);
         setLoading(false);
         return;
       }
 
       try {
         // Fetch current user from backend to verify JWT is still valid
-        const userData = await apiFetch<User>('/auth/me');
-        setUser(userData);
+        const userData = await apiFetch<User>('/auth/me', { signal: controller.signal });
+        if (!cancelled && localStorage.getItem('chatkori_token') === token) setUser(userData);
       } catch (error) {
+        if (cancelled || localStorage.getItem('chatkori_token') !== token) return;
         console.error('Session validation failed:', error);
         if (error instanceof ApiError && error.status === 401) {
           localStorage.removeItem('chatkori_token');
@@ -58,12 +65,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setSessionError(true);
         }
       } finally {
-        setLoading(false);
+        clearTimeout(timeout);
+        if (!cancelled) setLoading(false);
       }
     }
 
-    checkAuth();
-  }, []);
+    void checkAuth();
+    return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
+  }, [sessionAttempt]);
+
+  const retrySession = () => {
+    setSessionError(false);
+    setLoading(true);
+    setSessionAttempt(attempt => attempt + 1);
+  };
 
   const login = async (loginData: LoginData) => {
     try {
@@ -76,6 +91,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('chatkori_token', accessToken);
       localStorage.setItem('chatkori_user', JSON.stringify(userProfile));
       setUser(userProfile);
+      setSessionError(false);
+      setLoading(false);
       router.push('/chat');
     } catch (error: unknown) {
       throw new Error(error instanceof Error ? error.message : 'Login failed');
@@ -93,6 +110,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('chatkori_token', accessToken);
       localStorage.setItem('chatkori_user', JSON.stringify(userProfile));
       setUser(userProfile);
+      setSessionError(false);
+      setLoading(false);
       router.push('/chat');
     } catch (error: unknown) {
       throw new Error(error instanceof Error ? error.message : 'Registration failed');
@@ -103,11 +122,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem('chatkori_token');
     localStorage.removeItem('chatkori_user');
     setUser(null);
+    setSessionError(false);
+    setLoading(false);
     router.push('/login');
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, sessionError, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, sessionError, retrySession, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -2,12 +2,21 @@
 
 import { useAuth } from '../context/AuthContext';
 import { useRouter, usePathname } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 export default function RouteGuard({ children }: { children: React.ReactNode }) {
-  const { user, loading, sessionError } = useAuth();
+  const { user, loading, sessionError, retrySession, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const [slow, setSlow] = useState(false);
+  const isAuthPage = pathname === '/login' || pathname === '/register';
+  const isPublicPage = pathname === '/';
+
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   useEffect(() => {
     if (!loading && !sessionError) {
@@ -22,7 +31,7 @@ export default function RouteGuard({ children }: { children: React.ReactNode }) 
   }, [user, loading, sessionError, pathname, router]);
 
   // While checking authentication, show a modern sleek loading animation
-  if (loading) {
+  if (loading && !isAuthPage && !isPublicPage) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-slate-950">
         <div className="relative flex flex-col items-center gap-6">
@@ -33,28 +42,26 @@ export default function RouteGuard({ children }: { children: React.ReactNode }) 
           </div>
           <div className="text-center">
             <h2 className="text-lg font-semibold tracking-wide text-slate-200">ChatKori</h2>
-            <p className="text-xs text-slate-400 mt-1 animate-pulse">Checking credentials...</p>
+            <p className="text-sm text-slate-400 mt-1" role="status">{slow ? 'The server may be waking up. This can take about a minute.' : 'Connecting to your chat...'}</p>
           </div>
         </div>
       </div>
     );
   }
 
-  if (sessionError) {
+  if (sessionError && !isAuthPage && !isPublicPage) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-center text-slate-100">
         <div>
           <h1 className="text-xl font-semibold">Unable to check your session</h1>
-          <p className="mt-2 text-sm text-slate-400">Check that the server is running and try again.</p>
-          <button onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-white">Try again</button>
+          <p className="mt-2 text-sm text-slate-400">The server may be waking up or temporarily unavailable. Check your connection and try again.</p>
+          <button onClick={() => { setSlow(false); retrySession(); }} className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-white">Try again</button>
+          <button onClick={logout} className="ml-3 mt-4 rounded-lg border border-slate-500 px-4 py-2 text-white">Log out</button>
         </div>
       </div>
     );
   }
 
-  const isAuthPage = pathname === '/login' || pathname === '/register';
-  const isPublicPage = pathname === '/';
-  
   // Protect against layout shifting/flashing of unauthorized components
   if (!user && !isAuthPage && !isPublicPage) {
     return (
