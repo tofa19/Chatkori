@@ -1,69 +1,121 @@
 # ChatKori
 
-ChatKori is a work-in-progress chat application with a Next.js frontend, NestJS backend and PostgreSQL database. Registration, member requests, one-to-one and group text messaging are implemented. Messages are stored in PostgreSQL and live updates use a connection to the backend. Groups can include accepted contacts, with an admin who can add or remove members.
+**A welcoming space to stay connected, one conversation at a time.**
 
-## Local setup
+ChatKori is a full-stack chat application for finding people by username, connecting through requests, and sharing messages in private or group conversations. It is an evolving personal project built with Next.js, NestJS, and PostgreSQL.
 
-Requirements: Node.js, pnpm and PostgreSQL. Create a PostgreSQL database, then copy `backend/.env.example` to `backend/.env` and set `DATABASE_URL` and a long, random `JWT_SECRET`. The backend refuses to start if either is missing. Keep environment files private.
+### [Open ChatKori →](https://frontend-lake-three-25.vercel.app/)
+
+## Get started
+
+1. Open the [live site](https://frontend-lake-three-25.vercel.app/) and select **Join ChatKori** or **Get started**.
+2. Create an account with a username, email address, and password. Usernames are unique without regard to capitalization.
+3. On the Messages page, search for a person's username and select **Send request**.
+4. Ask them to sign in and accept your request. Once accepted, open the conversation and start chatting.
+5. To create a group, select the **+** beside Messages, give the group a name, and choose people you have already connected with.
+
+You can test a conversation yourself by using two accounts in separate browsers or a private window. Messages are stored in the connected database and should appear again when you return.
+
+## Features
+
+- **Connections:** Find members by username and send, accept, or decline requests.
+- **Messaging:** Chat one-to-one or in groups, reply to messages, search loaded messages, and copy text.
+- **Reactions and emoji:** Choose quick reactions or browse the emoji picker; reactions appear for conversation members.
+- **Groups:** Create groups from accepted contacts and manage members as a group admin.
+- **Chat experience:** See unread counts, date separators, typing indicators, read receipts, and best-effort online status.
+- **Personalization:** Choose a conversation color, switch light and dark themes, edit your profile, or change the background pattern.
+- **Comfort and accessibility:** Filter conversations, use larger chat text or reduced motion, and return to drafts saved on your device.
+
+Browser notifications require your permission and work while the chat tab is open; they are not background push notifications. Drafts and device appearance preferences are stored in your browser and do not sync to other devices.
+
+## Technology
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | Next.js, React, TypeScript, Tailwind CSS |
+| Backend | NestJS, TypeScript, Prisma, JWT authentication |
+| Data | PostgreSQL |
+| Live updates | Server-Sent Events from a single backend process |
+| Deployment | Vercel, Render, and Neon |
+
+## Run locally
+
+### Prerequisites
+
+- Node.js 20.9 or later, pnpm, and a running PostgreSQL server.
+- A local PostgreSQL database for ChatKori.
+
+### 1. Configure the backend
+
+Copy `backend/.env.example` to `backend/.env`, then set the variables for your local environment:
+
+```dotenv
+DATABASE_URL=postgresql://postgres:password@localhost:5432/chatkori_dev
+JWT_SECRET=replace-with-a-long-random-secret
+PORT=4000
+FRONTEND_URL=http://localhost:3000
+```
+
+Replace the example database credentials and secret with your own. Generate a secret in a private terminal with:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Keep `.env` files private and never commit real credentials. The backend requires `DATABASE_URL` and `JWT_SECRET` to start.
+
+### 2. Install dependencies and prepare the database
+
+From the project root, run:
 
 ```sh
 cd backend
 pnpm install
 pnpm db:generate
 pnpm db:migrate:deploy
-pnpm start:dev
-```
-
-In a second terminal:
-
-```sh
-cd frontend
+cd ../frontend
 pnpm install
-pnpm dev
+cd ..
 ```
 
-The frontend defaults to http://localhost:3000 and the API to http://localhost:4000; API documentation is at http://localhost:4000/api. Set `NEXT_PUBLIC_API_URL` in `frontend/.env.local` if the API runs elsewhere, and `FRONTEND_URL` in `backend/.env` if the frontend origin differs.
+`pnpm db:migrate:deploy` applies migrations to the database specified by `DATABASE_URL`. Check the connection before running it. Existing username collisions that differ only in capitalization or surrounding spaces must be resolved before the username uniqueness migration can apply.
 
-To start both development servers with one command after setup, run this from the project root:
+### 3. Start the app
+
+With PostgreSQL running, start both development servers from the project root:
 
 ```sh
 npm run dev
 ```
 
-Press Ctrl+C to stop them. PostgreSQL must already be running. Stop any existing frontend or backend processes before starting another copy.
+Open [http://localhost:3000](http://localhost:3000). The backend runs at [http://localhost:4000](http://localhost:4000), with API documentation at [http://localhost:4000/api](http://localhost:4000/api). Press **Ctrl+C** to stop both servers.
 
-## Checks
+The frontend defaults to the local backend. If your API is hosted elsewhere, set `NEXT_PUBLIC_API_URL` in `frontend/.env.local` to its base URL. Set `FRONTEND_URL` in `backend/.env` to the exact frontend origin if it differs from `http://localhost:3000`.
 
-```sh
-cd backend
-pnpm build
-pnpm lint
-pnpm test -- --runInBand
-pnpm test:e2e -- --runInBand
-pnpm exec prisma validate
-pnpm exec prisma migrate status
-```
+## Testing
+
+Run the following from the project root:
 
 ```sh
 cd frontend
 pnpm lint
 pnpm build
+cd ../backend
+pnpm build
+pnpm test --runInBand
+pnpm test:e2e --runInBand
 ```
 
-Migration status and the existing end-to-end test require the configured database to be reachable. The end-to-end suite exercises registration, login, session verification, validation, and invalid tokens using a uniquely named temporary account that it removes afterward. The browser logout clears the locally stored token; issued tokens remain valid until expiry because server-side revocation is not implemented.
+The end-to-end tests create and remove test records in the database specified by `DATABASE_URL`. Use a dedicated test database; do not run them against production data.
 
-## One-to-one messaging
+## Deployment and availability
 
-Create two accounts, sign in in separate browsers or private windows, and search for the other account by username. Select the person to send a request; the recipient can accept or decline it. A conversation starts when the recipient accepts. Existing conversations remain available. Both users need access to the same running backend and database.
+See [the deployment guide](docs/DEPLOYMENT.md) for the Vercel, Render, and Neon setup, including environment variables and migration commands. Frontend and backend changes must both be deployed when a feature changes both parts of the app.
 
-The default settings use localhost, so this setup works on your own computer at no hosting cost. For people on other networks, you will need a reachable deployment or secure network connection; leaving your computer running alone does not provide public hosting. Live updates currently use in-memory events on one backend process. Messages survive restarts in PostgreSQL, and clients reload conversation state when they reconnect. Multiple backend instances would need shared event delivery.
+On a free hosting plan, the backend may take time to wake after inactivity. If ChatKori is slow to connect, wait a little and try again. Hosting providers' free-tier limits and availability can change.
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for free-tier deployment steps and important limitations.
+## Project status and privacy
 
-## Chat features
+ChatKori is a work in progress intended for small personal tests. Messages are stored in the database and are not end-to-end encrypted. Server-side token revocation, account recovery, rate limiting, and abuse controls are not yet implemented. Logging out removes the locally stored token; an issued token remains valid until it expires. Avoid sharing sensitive information.
 
-Open an existing chat to reply, react, search its messages, pin it, choose your own color, or save a message as a shared moment. A shared moment is visible to every conversation member; choosing a new one replaces the previous one. Use the plus button beside Messages to create a group from your accepted contacts. The group admin can add or remove members, and leaving as the only admin transfers that role to another member. The last member cannot leave.
-
-Online and typing indicators use the active live connection and are best-effort. Browser notifications require permission and work while the chat page is open; they are not background push notifications. Conversation search currently searches loaded messages.
-
-New database migrations must be applied before starting the updated backend. Render's documented start command runs `prisma migrate deploy`; local developers can run `pnpm db:migrate:deploy` in `backend` and then `pnpm db:generate`. Keep a private database backup before deploying schema changes.
+Live events are currently held in memory by one backend process. Running multiple backend instances requires shared event delivery.
