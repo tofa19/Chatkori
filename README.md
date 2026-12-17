@@ -1,14 +1,14 @@
-# ChatKori
+# Chatকরি
 
 **A welcoming space to stay connected, one conversation at a time.**
 
-ChatKori is a full-stack chat application for finding people by username, connecting through requests, and sharing messages in private or group conversations. It is an evolving personal project built with Next.js, NestJS, and PostgreSQL.
+Chatকরি is a full-stack chat application for finding people by username, connecting through requests, and sharing messages in private or group conversations. It is an evolving personal project built with Next.js, NestJS, and PostgreSQL.
 
-### [Open ChatKori →](https://frontend-lake-three-25.vercel.app/)
+### [Open Chatকরি →](https://frontend-lake-three-25.vercel.app/)
 
 ## Get started
 
-1. Open the [live site](https://frontend-lake-three-25.vercel.app/) and select **Join ChatKori** or **Get started**.
+1. Open the [live site](https://frontend-lake-three-25.vercel.app/) and select **Join Chatকরি** or **Get started**.
 2. Create an account with a username, email address, and password. Usernames are unique without regard to capitalization.
 3. On the Messages page, search for a person's username and select **Send request**.
 4. Ask them to sign in and accept your request. Once accepted, open the conversation and start chatting.
@@ -43,7 +43,7 @@ Browser notifications require your permission and work while the chat tab is ope
 ### Prerequisites
 
 - Node.js 20.9 or later, pnpm, and a running PostgreSQL server.
-- A local PostgreSQL database for ChatKori.
+- A local PostgreSQL database for Chatকরি.
 
 ### 1. Configure the backend
 
@@ -112,10 +112,10 @@ The end-to-end tests create and remove test records in the database specified by
 
 See [the deployment guide](docs/DEPLOYMENT.md) for the Vercel, Render, and Neon setup, including environment variables and migration commands. Frontend and backend changes must both be deployed when a feature changes both parts of the app.
 
-On a free hosting plan, the backend may take time to wake after inactivity. If ChatKori is slow to connect, wait a little and try again. Hosting providers' free-tier limits and availability can change.
+On a free hosting plan, the backend may take time to wake after inactivity. If Chatকরি is slow to connect, wait a little and try again. Hosting providers' free-tier limits and availability can change.
 
 ## Project status and privacy
 
-ChatKori is a work in progress intended for small personal tests. Messages are stored in the database and are not end-to-end encrypted. Server-side token revocation, account recovery, rate limiting, and abuse controls are not yet implemented. Logging out removes the locally stored token; an issued token remains valid until it expires. Avoid sharing sensitive information.
+Chatকরি is a work in progress intended for small personal tests. Messages are stored in the database and are not end-to-end encrypted. Server-side token revocation, account recovery, rate limiting, and abuse controls are not yet implemented. Logging out removes the locally stored token; an issued token remains valid until it expires. Avoid sharing sensitive information.
 
 Live events are currently held in memory by one backend process. Running multiple backend instances requires shared event delivery.

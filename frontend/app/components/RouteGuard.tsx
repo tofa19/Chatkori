@@ -41,7 +41,7 @@ export default function RouteGuard({ children }: { children: React.ReactNode }) 
             <div className="h-10 w-10 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent"></div>
           </div>
           <div className="text-center">
-            <h2 className="text-lg font-semibold tracking-wide text-slate-200">ChatKori</h2>
+            <h2 className="text-lg font-semibold tracking-wide text-slate-200">Chatকরি</h2>
             <p className="text-sm text-slate-400 mt-1" role="status">{slow ? 'The server may be waking up. This can take about a minute.' : 'Connecting to your chat...'}</p>
           </div>
         </div>

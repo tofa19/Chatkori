@@ -23,8 +23,8 @@ async function bootstrap() {
   );
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('ChatKori API')
-    .setDescription('API documentation for the ChatKori chat application.')
+    .setTitle('Chatকরি API')
+    .setDescription('API documentation for the Chatকরি chat application.')
     .setVersion('1.0')
     .build();
 

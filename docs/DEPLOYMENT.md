@@ -1,4 +1,4 @@
-# Deploy ChatKori for a small personal test
+# Deploy Chatকরি for a small personal test
 
 This setup uses Vercel for the frontend, Render for a single backend instance, and Neon for PostgreSQL. Accounts created in your local database will not automatically appear in the online database. Never commit or paste real credentials into the repository or chat.
 

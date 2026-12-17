@@ -1,6 +1,6 @@
-# ChatKori frontend
+# Chatকরি frontend
 
-The ChatKori frontend is a Next.js and React application. Visit the [live site](https://frontend-lake-three-25.vercel.app/) or see the [project README](../README.md) for features, setup, and deployment instructions.
+The Chatকরি frontend is a Next.js and React application. Visit the [live site](https://frontend-lake-three-25.vercel.app/) or see the [project README](../README.md) for features, setup, and deployment instructions.
 
 For local frontend development, install dependencies and start the development server:
 

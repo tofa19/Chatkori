@@ -10,6 +10,8 @@ body { background:var(--canvas); }
 .button-small { min-height:44px; padding-left:19px; }
 .button-small span { height:30px; width:30px; }
 .theme-toggle { border-radius:50%; width:42px; height:42px; }
+.brand img.brand-mark { object-fit:cover; flex-shrink:0; }
+.brand-word { letter-spacing:-.5px; }
 
 /* Home: a large editorial canvas and three distinct feature tiles. */
 .home-new { background:var(--bg); }
@@ -30,7 +32,7 @@ body { background:var(--canvas); }
 .home-intro-foot strong,.home-intro-foot small { display:block; font-size:11px; }
 .home-intro-foot small { margin-top:4px; color:var(--muted); }
 .home-visual { min-height:500px; position:relative; overflow:hidden; border-radius:22px; background:#cfdfc1; }
-.home-visual>img { width:100%; height:100%; position:absolute; inset:0; object-fit:cover; }
+.home-visual>img { width:100%; height:100%; position:absolute; inset:0; object-fit:contain; background:#fbf1e4; }
 .home-visual-tag { position:absolute; left:22px; bottom:22px; display:flex; align-items:center; gap:13px; background:var(--surface); color:var(--ink); padding:15px 19px; border-radius:17px; box-shadow:var(--shadow); }
 .home-visual-tag>span { display:grid; place-items:center; width:40px; height:40px; border-radius:12px; background:var(--green); color:#254b30; font-size:20px; }
 .home-visual-tag strong,.home-visual-tag small { display:block; }
